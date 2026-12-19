@@ -40,7 +40,8 @@ export default function App() {
       try {
         const j = await api.job(job.job_id!);
         setJob(j);
-        if (j.etapa === "pronto") {
+        // Na etapa "dedilhado" a cifra já está salva: abre, e a aba Dedilhado acompanha o resto.
+        if (j.etapa === "pronto" || j.etapa === "dedilhado") {
           setJob(null);
           await recarregar();
           await abrir(j.video_id);

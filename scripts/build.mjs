@@ -26,6 +26,11 @@ const app = join(raiz, "desktop/src-tauri/target/release/bundle/macos/Astrocifra
 const destino = "/Applications/Astrocifras.app";
 try { execSync("osascript -e 'quit app \"Astrocifras\"'", { stdio: "ignore" }); } catch {}
 try { execSync("pkill -f astrocifras-server", { stdio: "ignore" }); } catch {}
+// Abrir antes de o antigo sair entrega a abertura a ele (instância única) e o app fica fechado.
+for (let i = 0; i < 50; i++) {
+  try { execSync("pgrep -f Astrocifras.app/Contents/MacOS", { stdio: "ignore" }); } catch { break; }
+  execSync("sleep 0.2");
+}
 rmSync(destino, { recursive: true, force: true });
 rodar(`ditto "${app}" "${destino}"`);
 rodar(`open "${destino}"`);

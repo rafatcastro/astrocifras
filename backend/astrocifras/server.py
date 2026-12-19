@@ -199,14 +199,20 @@ def criar_app(banco: Banco, rodar: Rodar, dedilhar: Dedilhar | None = None) -> F
 
 
 def _porta_livre(preferida: int = 7788) -> int:
-    for porta in (preferida, 0):
+    import time
+
+    # A tela guarda suas escolhas (última música, capo, aba) por endereço: mudar de porta as perde.
+    # Ao reabrir o app, o servidor anterior pode ainda estar soltando a porta; espera um pouco por ela.
+    for tentativa in range(30):
         with socket.socket() as s:
             try:
-                s.bind(("127.0.0.1", porta))
-                return s.getsockname()[1]
+                s.bind(("127.0.0.1", preferida))
+                return preferida
             except OSError:
-                continue
-    raise RuntimeError("sem porta livre")
+                time.sleep(0.2)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def main() -> None:

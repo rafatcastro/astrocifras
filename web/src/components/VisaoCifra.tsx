@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Cifra, type Linha } from "../api";
 import { sugerirCapo, tomTransposto, transpor, usaBemois } from "../teoria";
 import { DiagramaAcorde } from "./DiagramaAcorde";
+import { Dedilhado } from "./Dedilhado";
 
 type Props = {
   cifra: Cifra;
@@ -56,6 +57,10 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
   const [velocidade, setVelocidade] = useState(3);
   const [editando, setEditando] = useState<Linha[] | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [aba, setAba] = useState<"cifra" | "dedilhado">(
+    () => (localStorage.getItem("astrocifras.aba") as "cifra" | "dedilhado") ?? "cifra",
+  );
+  useEffect(() => localStorage.setItem("astrocifras.aba", aba), [aba]);
 
   // Casa do capotraste que a pessoa usa (a do vídeo): os acordes passam a ser a forma da mão.
   const [capo, setCapo] = useState(() => Number(localStorage.getItem(chaveCapo(cifra.video_id)) ?? 0));
@@ -65,10 +70,12 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
     localStorage.setItem(chaveCapo(cifra.video_id), String(capo));
   }, [cifra.video_id, semitons, capo]);
 
-  const tom = tomTransposto(cifra.tom, semitons);
+  // O dedilhado fica no tom da gravação: lá, o ± tom não vale (só o capo).
+  const semitonsVisiveis = aba === "dedilhado" ? 0 : semitons;
+  const tom = tomTransposto(cifra.tom, semitonsVisiveis);
   const forma = tomTransposto(tom, -capo);
   const bemois = usaBemois(forma);
-  const deslocamento = semitons - capo;
+  const deslocamento = semitonsVisiveis - capo;
   const linhas = useMemo(
     () =>
       cifra.linhas.map((l) => ({
@@ -173,7 +180,28 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
         </section>
       )}
 
-      <div className="sticky top-0 z-10 -mx-2 mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-linha bg-papel/95 px-2 py-3 text-sm backdrop-blur-sm">
+      <div role="tablist" aria-label="O que mostrar" className="mt-8 flex gap-6 border-b border-linha">
+        {(["cifra", "dedilhado"] as const).map((a) => (
+          <button
+            key={a}
+            role="tab"
+            aria-selected={aba === a}
+            disabled={!!editando}
+            onClick={() => {
+              setRolando(false);
+              setAba(a);
+            }}
+            className={`-mb-px border-b-2 pb-2 font-titulo text-lg font-semibold ${
+              aba === a ? "border-caneta text-tinta" : "border-transparent text-apagada hover:text-tinta"
+            }`}
+          >
+            {a === "cifra" ? "Cifra" : "Dedilhado"}
+          </button>
+        ))}
+      </div>
+
+      <div className="sticky top-0 z-10 -mx-2 mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-linha bg-papel/95 px-2 py-3 text-sm backdrop-blur-sm">
+        {aba === "cifra" && (
         <div className="flex items-center gap-1" role="group" aria-label="Tom">
           <button disabled={!!editando} onClick={() => setSemitons((s) => s - 1)} className="h-8 w-8 rounded border border-linha bg-folha" aria-label="Meio tom abaixo">
             −
@@ -190,6 +218,7 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
             </button>
           )}
         </div>
+        )}
         <div className="flex items-center gap-2">
           <label htmlFor="capo" className="text-apagada">Capotraste</label>
           <select
@@ -212,6 +241,8 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
             </button>
           )}
         </div>
+        {aba === "cifra" && (
+        <>
         <div className="flex items-center gap-2">
           <button
             onClick={() => setRolando((r) => !r)}
@@ -241,9 +272,13 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
             </button>
           )}
         </div>
+        </>
+        )}
       </div>
 
-      {editando ? (
+      {aba === "dedilhado" ? (
+        <Dedilhado videoId={cifra.video_id} capo={capo} rolador={rolador} />
+      ) : editando ? (
         <div className="mt-6 space-y-3 font-cifra text-[15px]">
           <p className="font-corpo text-sm text-apagada">
             Em cada par, a primeira linha são os acordes, na coluna em que entram; a segunda é a letra.

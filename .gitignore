@@ -6,3 +6,5 @@ __pycache__/
 *.pyc
 target/
 .DS_Store
+web/public/font/
+web/public/soundfont/
