@@ -1,0 +1,11 @@
+{
+  "name": "astrocifras",
+  "private": true,
+  "packageManager": "pnpm@10.20.0",
+  "scripts": {
+    "dev:server": "cd backend && uv run astrocifras-server",
+    "dev:web": "pnpm --filter astrocifras-web dev",
+    "test": "cd backend && uv run pytest -q",
+    "build": "node scripts/build.mjs"
+  }
+}

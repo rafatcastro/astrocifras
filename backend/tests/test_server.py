@@ -85,3 +85,12 @@ def test_editar_e_apagar(cliente):
 def test_host_de_fora_recusado(cliente):
     c = cliente(_cifra_falsa)
     assert c.get("/api/saude", headers={"host": "evil.example"}).status_code == 403
+
+
+def test_abrir_so_aceita_youtube(cliente, monkeypatch):
+    abertos = []
+    monkeypatch.setattr("astrocifras.server._abrir_no_navegador", abertos.append)
+    c = cliente(_cifra_falsa)
+    assert c.post("/api/abrir", json={"url": URL}).status_code == 200
+    assert c.post("/api/abrir", json={"url": "file:///etc/passwd"}).status_code == 400
+    assert abertos == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]

@@ -20,5 +20,6 @@ export const api = {
   historico: () => pedir<ItemHistorico[]>("/api/cifras"),
   cifra: (id: string) => pedir<Cifra>(`/api/cifras/${id}`),
   salvar: (c: Cifra) => pedir<{ ok: true }>(`/api/cifras/${c.video_id}`, { method: "PUT", body: JSON.stringify(c) }),
+  abrirVideo: (url: string) => pedir<{ ok: true }>("/api/abrir", { method: "POST", body: JSON.stringify({ url }) }),
   apagar: (id: string) => pedir<{ ok: true }>(`/api/cifras/${id}`, { method: "DELETE" }),
 };

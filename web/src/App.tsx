@@ -18,6 +18,7 @@ export default function App() {
     setAviso("");
     try {
       setCifra(await api.cifra(id));
+      localStorage.setItem("astrocifras.ultima", id);
       rolador.current?.scrollTo({ top: 0 });
     } catch (e) {
       setAviso((e as Error).message);
@@ -26,6 +27,9 @@ export default function App() {
 
   useEffect(() => {
     recarregar();
+    // Reabrir o app volta para a música que estava aberta: é a que a pessoa está tocando.
+    const ultima = localStorage.getItem("astrocifras.ultima");
+    if (ultima) api.cifra(ultima).then(setCifra).catch(() => localStorage.removeItem("astrocifras.ultima"));
     // Fechar e reabrir a janela no meio do processamento não perde o andamento.
     api.jobsAtivos().then((js) => js[0] && setJob(js[0])).catch(() => {});
   }, [recarregar]);
@@ -65,6 +69,7 @@ export default function App() {
   async function apagar(id: string) {
     await api.apagar(id);
     if (cifra?.video_id === id) setCifra(null);
+    if (localStorage.getItem("astrocifras.ultima") === id) localStorage.removeItem("astrocifras.ultima");
     recarregar();
   }
 

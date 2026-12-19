@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Cifra, Linha } from "../api";
+import { api, type Cifra, type Linha } from "../api";
 import { sugerirCapo, tomTransposto, transpor, usaBemois } from "../teoria";
 
 type Props = {
@@ -137,9 +137,9 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
             </span>
           )}
           {cifra.url && (
-            <a href={cifra.url} target="_blank" rel="noreferrer" className="ml-4 underline decoration-linha underline-offset-4 hover:decoration-tinta">
+            <button onClick={() => api.abrirVideo(cifra.url)} className="ml-4 underline decoration-linha underline-offset-4 hover:decoration-tinta">
               Abrir o vídeo
-            </a>
+            </button>
           )}
         </p>
       </header>

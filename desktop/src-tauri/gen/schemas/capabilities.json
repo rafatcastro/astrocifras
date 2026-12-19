@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"A tela de carregamento (local) pode pedir para reiniciar o servidor.","local":true,"windows":["main"],"permissions":["core:default"]}}

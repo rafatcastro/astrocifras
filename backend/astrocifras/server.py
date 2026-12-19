@@ -31,6 +31,12 @@ def _pasta_web() -> Path | None:
     return pasta if (pasta / "index.html").exists() else None
 
 
+def _abrir_no_navegador(url: str) -> None:
+    import subprocess
+
+    subprocess.run(["open", url], check=False)
+
+
 def criar_app(banco: Banco, rodar: Rodar) -> FastAPI:
     app = FastAPI(title="Astrocifras")
     fila = Fila(banco, rodar)
@@ -66,6 +72,16 @@ def criar_app(banco: Banco, rodar: Rodar) -> FastAPI:
         if not job:
             raise HTTPException(404, "Job não encontrado.")
         return job.to_dict()
+
+    @app.post("/api/abrir")
+    def abrir(pedido: PedidoJob):
+        # A janela do app não abre link em outra aba; quem abre é o navegador do sistema.
+        # Só vídeo do YouTube, montado de novo a partir do id: nada do pedido chega cru ao "open".
+        video_id = id_do_video(pedido.url)
+        if not video_id:
+            raise HTTPException(400, "Só links do YouTube.")
+        _abrir_no_navegador(f"https://www.youtube.com/watch?v={video_id}")
+        return {"ok": True}
 
     @app.get("/api/cifras")
     def listar():
