@@ -1,0 +1,32 @@
+[project]
+name = "astrocifras"
+version = "0.1.0"
+description = "Tira a cifra (letra + acordes) de um vídeo do YouTube"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "yt-dlp",
+    "demucs",
+    "mlx-whisper",
+    "fastapi",
+    "uvicorn",
+    "numpy",
+    "scipy",
+    "soundfile",
+    "librosa",
+    "madmom @ git+https://github.com/CPJKU/madmom",
+]
+
+[project.scripts]
+astrocifras = "astrocifras.cli:main"
+astrocifras-server = "astrocifras.server:main"
+
+[dependency-groups]
+dev = ["pytest", "httpx"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
