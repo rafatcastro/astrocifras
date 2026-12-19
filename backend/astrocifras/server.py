@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import socket
 import sys
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -17,10 +18,11 @@ from .config import pasta_dados, pasta_job
 from .etapas.baixar import id_do_video
 from .fila import Dedilhar, Fila, Rodar
 from .modelos import Cifra
+from .nuvem import Nuvem
 
 _HOSTS = {"127.0.0.1", "localhost"}
-# O áudio que a aba Dedilhado toca junto com a partitura: o violão (sem a voz) e o vídeo inteiro.
-_FAIXAS = {"violao": "htdemucs/audio/no_vocals.wav", "original": "audio.wav"}
+# O áudio que a aba Dedilhado toca junto com a partitura: só o violão (o vídeo sem a voz), a pedido do dono.
+_FAIXAS = {"violao": "htdemucs/audio/no_vocals.wav"}
 
 
 class PedidoJob(BaseModel):
@@ -60,9 +62,33 @@ def _abrir_no_navegador(url: str) -> None:
     subprocess.run(["open", url], check=False)
 
 
-def criar_app(banco: Banco, rodar: Rodar, dedilhar: Dedilhar | None = None) -> FastAPI:
+class PedidoSessao(BaseModel):
+    estado: str
+    id_token: str
+    refresh_token: str
+
+
+class Preferencias(BaseModel):
+    capo: int = 0
+    semitons: int = 0
+
+
+def _origem_local(origem: str | None) -> bool:
+    if not origem:
+        return True  # a própria janela e o curl não mandam Origin num GET; num POST do navegador ele vem
+    from urllib.parse import urlparse
+
+    return (urlparse(origem).hostname or "") in _HOSTS
+
+
+def criar_app(
+    banco: Banco, rodar: Rodar, dedilhar: Dedilhar | None = None, nuvem: "Nuvem | None" = None,
+) -> FastAPI:
+    import secrets
+
     app = FastAPI(title="Astrocifras")
     fila = Fila(banco, rodar, dedilhar)
+    estados_de_login: dict[str, float] = {}  # o `estado` de cada página de login aberta, com a hora
 
     @app.middleware("http")
     async def guarda(request: Request, call_next):
@@ -70,10 +96,89 @@ def criar_app(banco: Banco, rodar: Rodar, dedilhar: Dedilhar | None = None) -> F
         host = (request.headers.get("host") or "").rsplit(":", 1)[0]
         if host not in _HOSTS:
             return JSONResponse({"erro": "host recusado"}, status_code=403)
+        # Contra CSRF: uma página da internet consegue mandar POST para 127.0.0.1 com o Host certo; o Origin
+        # ela não falsifica. Só a janela do app e a página de login (localhost) mudam estado.
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not _origem_local(request.headers.get("origin")):
+            return JSONResponse({"erro": "origem recusada"}, status_code=403)
         return await call_next(request)
 
     @app.get("/api/saude")
     def saude():
+        return {"ok": True}
+
+    # --- conta Google (Firebase) ----------------------------------------------------------------------------
+
+    @app.get("/api/conta")
+    def conta():
+        if not nuvem:
+            return {"configurada": False, "entrou": False}
+        return {**nuvem.estado(), "mudancas": banco.mudancas_remotas}
+
+    @app.post("/api/conta/entrar")
+    def conta_entrar(request: Request):
+        if not nuvem:
+            raise HTTPException(400, "Este app foi montado sem o Firebase.")
+        agora = time.time()
+        for velho in [e for e, t in estados_de_login.items() if agora - t > 900]:
+            del estados_de_login[velho]
+        estado = secrets.token_urlsafe(24)
+        estados_de_login[estado] = agora
+        # "localhost" e não 127.0.0.1: é o domínio que o Firebase autoriza por padrão para o login.
+        porta = request.url.port or 7788
+        _abrir_no_navegador(f"http://localhost:{porta}/entrar?estado={estado}")
+        return {"ok": True}
+
+    @app.get("/entrar")
+    def pagina_de_login():
+        from fastapi.responses import HTMLResponse
+
+        from .pagina_entrar import pagina_entrar
+
+        if not nuvem:
+            raise HTTPException(404, "Sem conta neste app.")
+        return HTMLResponse(pagina_entrar(nuvem.config.para_a_pagina()), headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/conta/sessao")
+    def conta_sessao(pedido: PedidoSessao):
+        from .nuvem import ErroNuvem
+
+        criado = estados_de_login.pop(pedido.estado, None) if nuvem else None
+        if criado is None or time.time() - criado > 900:
+            raise HTTPException(400, "Este link de login expirou. Clique em Entrar de novo no app.")
+        try:
+            nuvem.entrar(pedido.id_token, pedido.refresh_token)
+        except ErroNuvem as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True}
+
+    @app.post("/api/conta/sair")
+    def conta_sair():
+        if nuvem:
+            nuvem.sair()
+        return {"ok": True}
+
+    @app.post("/api/conta/sincronizar")
+    def conta_sincronizar():
+        if nuvem:
+            nuvem._acordar.set()
+        return {"ok": True}
+
+    # --- tom e capotraste de cada música (sobem para a conta junto com a cifra) ----------------------------
+
+    @app.get("/api/preferencias/{video_id}")
+    def preferencias(video_id: str):
+        # `salvo` diz à tela se pode trazer o que estava no localStorage (de antes de isto existir).
+        guardadas = banco.preferencias(video_id)
+        return {**(guardadas or {"capo": 0, "semitons": 0}), "salvo": guardadas is not None}
+
+    @app.put("/api/preferencias/{video_id}")
+    def salvar_preferencias(video_id: str, p: Preferencias):
+        if not 0 <= p.capo <= 12 or not -24 <= p.semitons <= 24:
+            raise HTTPException(400, "Capotraste de 0 a 12 e tom de -24 a 24 semitons.")
+        if not banco.obter(video_id):
+            raise HTTPException(404, "Cifra não encontrada.")
+        if banco.preferencias(video_id) != p.model_dump():
+            banco.salvar_preferencias(video_id, p.model_dump())
         return {"ok": True}
 
     @app.post("/api/jobs")
@@ -244,8 +349,17 @@ def main() -> None:
     # Aberto pelo Dock, o app não herda o PATH do terminal: o ffmpeg e o deno (que resolve o desafio
     # do YouTube) moram no Homebrew.
     os.environ["PATH"] = os.pathsep.join(["/opt/homebrew/bin", "/usr/local/bin", os.environ.get("PATH", "")])
+    from .nuvem import ConfigFirebase, carregar_env
+
+    # A configuração do Firebase mora no .env da raiz do projeto (fora do git); sem ela, o app roda sem conta.
+    carregar_env(Path(__file__).resolve().parents[2] / ".env")
     porta = _porta_livre(int(os.environ.get("PORT", "7788")))
-    app = criar_app(Banco(pasta_dados() / "app.db"), rodar, gerar)
+    banco = Banco(pasta_dados() / "app.db")
+    config = ConfigFirebase.do_ambiente()
+    nuvem = Nuvem(banco, config) if config else None
+    if nuvem:
+        nuvem.rodar_em_segundo_plano()
+    app = criar_app(banco, rodar, gerar, nuvem)
     print(f"ASTROCIFRAS_URL=http://127.0.0.1:{porta}", flush=True)
     sys.stdout.flush()
     uvicorn.run(app, host="127.0.0.1", port=porta, log_level="warning")

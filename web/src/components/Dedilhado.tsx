@@ -1,15 +1,10 @@
 import * as alphaTab from "@coderline/alphatab";
 import { useEffect, useRef, useState } from "react";
-import { api, type Dedilhado as DadosDedilhado, type Faixa, type Padrao } from "../api";
+import { api, type Dedilhado as DadosDedilhado, type Padrao } from "../api";
 
 type Props = { videoId: string; capo: number; rolador: React.RefObject<HTMLElement> };
 
 const VELOCIDADES = [0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1, 1.1, 1.25];
-const FAIXAS: [Faixa, string][] = [
-  ["violao", "Violão do vídeo"],
-  ["original", "Vídeo completo"],
-  ["sintetizado", "Partitura sintetizada"],
-];
 
 const DEDOS: [string, string][] = [
   ["P", "polegar, nas cordas 6, 5 e 4 (o baixo)"],
@@ -53,13 +48,10 @@ export function Dedilhado({ videoId, capo, rolador }: Props) {
   const [tocando, setTocando] = useState(false);
   const [pronto, setPronto] = useState(false);
   const [velocidade, setVelocidade] = useState(1);
-  // O som de verdade do vídeo é o jeito de conferir a transcrição: começa nele (a escolha fica salva).
-  const [faixa, setFaixa] = useState<Faixa>(
-    () => (localStorage.getItem("astrocifras.faixa") as Faixa | null) ?? "violao",
-  );
+  // O play toca só o violão do vídeo (sem a voz), com o cursor na partitura: nem sintetizador, nem o vídeo inteiro.
   const [carregandoAudio, setCarregandoAudio] = useState(false);
   const [repetir, setRepetir] = useState(false);
-  const audios = useRef(new Map<string, Uint8Array>());
+  const audio = useRef<Uint8Array | null>(null);
   const [aviso, setAviso] = useState("");
   // Cada pedido de "Tirar o dedilhado" recomeça o acompanhamento (o efeito de busca depende dele).
   const [pedidos, setPedidos] = useState(0);
@@ -104,8 +96,8 @@ export function Dedilhado({ videoId, capo, rolador }: Props) {
           enableCursor: true,
           soundFont: "/soundfont/sonivox.sf2",
           scrollElement: rolador.current ?? undefined,
-          // Com áudio do vídeo na partitura (backing track), toca ele; sem, o sintetizador.
-          playerMode: alphaTab.PlayerMode.EnabledAutomatic,
+          // Toca o áudio do violão posto na partitura (backing track); o sintetizador nunca.
+          playerMode: alphaTab.PlayerMode.EnabledBackingTrack,
         },
       } as alphaTab.json.SettingsJson);
       a.playerReady.on(() => setPronto(true));
@@ -120,16 +112,15 @@ export function Dedilhado({ videoId, capo, rolador }: Props) {
       const leitor = new alphaTab.importer.AlphaTexImporter();
       leitor.initFromString(tex, a.settings);
       const partitura = leitor.readScore();
-      const nome = faixa === "sintetizado" ? null : faixa;
-      if (nome && pronta?.audio[nome]) {
+      if (pronta?.audio.violao) {
         // O áudio do vídeo toca no lugar do sintetizador; um ponto de sincronia por compasso (o instante real do
         // tempo forte) faz o cursor andar junto com quem toca, rubato incluído.
         try {
           setCarregandoAudio(true);
-          let bytes = audios.current.get(nome);
+          let bytes = audio.current;
           if (!bytes) {
-            bytes = await api.audio(videoId, nome);
-            audios.current.set(nome, bytes);
+            bytes = await api.audioDoViolao(videoId);
+            audio.current = bytes;
           }
           if (!vivo) return;
           partitura.backingTrack = new alphaTab.model.BackingTrack();
@@ -157,9 +148,7 @@ export function Dedilhado({ videoId, capo, rolador }: Props) {
     };
     // `dados` só entra pelo tex (a mesma resposta traz a sincronia e o áudio disponível).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tex, rolador, faixa, videoId]);
-
-  useEffect(() => localStorage.setItem("astrocifras.faixa", faixa), [faixa]);
+  }, [tex, rolador, videoId]);
 
   useEffect(() => {
     if (tabApi.current) tabApi.current.isLooping = repetir;
@@ -271,28 +260,23 @@ export function Dedilhado({ videoId, capo, rolador }: Props) {
       <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-linha pb-3 text-sm">
         <button
           onClick={() => tabApi.current?.playPause()}
-          disabled={!pronto}
+          disabled={!pronto || !dados.audio.violao}
           className={`rounded border px-3 py-1.5 ${tocando ? "border-caneta bg-caneta text-white" : "border-linha bg-folha"} disabled:opacity-50`}
         >
-          {carregandoAudio || !pronto ? "Carregando o som…" : tocando ? "Pausar" : "Tocar"}
+          {!dados.audio.violao
+            ? "Sem o som do violão"
+            : carregandoAudio || !pronto
+              ? "Carregando o som…"
+              : tocando
+                ? "Pausar"
+                : "Tocar o violão"}
         </button>
-        <label className="flex items-center gap-2 text-apagada">
-          Ouvir
-          <select
-            value={faixa}
-            onChange={(e) => {
-              tabApi.current?.stop();
-              setFaixa(e.target.value as Faixa);
-            }}
-            className="h-8 rounded border border-linha bg-folha px-2 text-tinta"
-          >
-            {FAIXAS.filter(([f]) => f === "sintetizado" || dados.audio[f]).map(([f, nome]) => (
-              <option key={f} value={f}>
-                {nome}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!dados.audio.violao && (
+          // Dedilhado que veio da conta, tirado em outro Mac: o áudio não vem junto (é grande); refazer baixa.
+          <button onClick={pedir} className="text-apagada underline underline-offset-4">
+            Baixar o som do violão
+          </button>
+        )}
         <label className="flex items-center gap-2 text-apagada">
           Velocidade
           <select

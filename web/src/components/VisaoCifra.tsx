@@ -65,10 +65,34 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
   // Casa do capotraste que a pessoa usa (a do vídeo): os acordes passam a ser a forma da mão.
   const [capo, setCapo] = useState(() => Number(localStorage.getItem(chaveCapo(cifra.video_id)) ?? 0));
 
+  // Tom e capo moram no servidor (e sobem para a conta); o localStorage só abre a música já no lugar certo.
+  const [prefsCarregadas, setPrefsCarregadas] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    api
+      .preferencias(cifra.video_id)
+      .then((p) => {
+        if (!vivo) return;
+        // Sem nada salvo, vale o que estava no localStorage (de antes da conta): o efeito abaixo o envia.
+        if (p.salvo) {
+          setSemitons(p.semitons);
+          setCapo(p.capo);
+        }
+      })
+      .catch(() => {})
+      .finally(() => vivo && setPrefsCarregadas(true));
+    return () => {
+      vivo = false;
+    };
+  }, [cifra.video_id]);
+
   useEffect(() => {
     localStorage.setItem(chave(cifra.video_id), String(semitons));
     localStorage.setItem(chaveCapo(cifra.video_id), String(capo));
-  }, [cifra.video_id, semitons, capo]);
+    if (!prefsCarregadas) return;
+    const t = setTimeout(() => api.salvarPreferencias(cifra.video_id, { capo, semitons }).catch(() => {}), 500);
+    return () => clearTimeout(t);
+  }, [cifra.video_id, semitons, capo, prefsCarregadas]);
 
   // O dedilhado fica no tom da gravação: lá, o ± tom não vale (só o capo).
   const semitonsVisiveis = aba === "dedilhado" ? 0 : semitons;

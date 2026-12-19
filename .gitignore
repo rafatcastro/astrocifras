@@ -8,3 +8,5 @@ target/
 .DS_Store
 web/public/font/
 web/public/soundfont/
+.env
+.env.*

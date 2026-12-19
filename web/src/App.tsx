@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Cifra, type ItemHistorico, type Job } from "./api";
 import { EntradaLink } from "./components/EntradaLink";
+import { Conta } from "./components/Conta";
 import { Historico } from "./components/Historico";
 import { Progresso } from "./components/Progresso";
 import { VisaoCifra } from "./components/VisaoCifra";
@@ -90,7 +91,8 @@ export default function App() {
   const processando = job && job.etapa !== "pronto" && job.etapa !== "erro" ? job.video_id : null;
   return (
     <div className="flex h-full">
-      <aside className="w-60 shrink-0 border-r border-linha">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-linha">
+        <div className="min-h-0 flex-1">
         <Historico
           itens={historico}
           atual={cifra?.video_id ?? null}
@@ -101,6 +103,8 @@ export default function App() {
           }}
           aoApagar={apagar}
         />
+        </div>
+        <Conta aoChegarDaConta={recarregar} />
       </aside>
       <main ref={rolador} className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[46rem] px-8">
