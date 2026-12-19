@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Tira a cifra (letra + acordes) de um vídeo do YouTube"
 requires-python = ">=3.11,<3.12"
 dependencies = [
-    "yt-dlp",
+    "yt-dlp[default]",
     "demucs",
     "mlx-whisper",
     "fastapi",
