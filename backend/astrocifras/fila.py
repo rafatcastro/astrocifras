@@ -85,7 +85,8 @@ class Fila:
         return self._jobs.get(job_id)
 
     def ativos(self) -> list[Job]:
-        return [j for j in self._jobs.values() if j.etapa not in ("pronto", "erro")]
+        with self._trava:  # enfileirar insere de outra thread: iterar sem a trava podia estourar
+            return [j for j in self._jobs.values() if j.etapa not in ("pronto", "erro")]
 
     def _fazer_dedilhado(self, job: Job, avisar: Callable[[str], None]) -> bool:
         def avisar_dedilhado(etapa: str) -> None:

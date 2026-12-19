@@ -64,7 +64,10 @@ export function Dedilhado({ videoId, capo, rolador }: Props) {
         setErro("");
         if (d.estado === "gerando") espera = setTimeout(buscar, 2000);
       } catch (e) {
-        if (vivo) setErro((e as Error).message);
+        if (!vivo) return;
+        setErro((e as Error).message);
+        // O servidor pode estar reiniciando: continua tentando em vez de prender a aba no erro.
+        espera = setTimeout(buscar, 4000);
       }
     }
     buscar();
@@ -91,7 +94,7 @@ export function Dedilhado({ videoId, capo, rolador }: Props) {
       } as alphaTab.json.SettingsJson);
       a.playerReady.on(() => setPronto(true));
       a.playerStateChanged.on((e) => setTocando(e.state === alphaTab.synth.PlayerState.Playing));
-      a.error.on((e) => setErro(`A partitura não abriu: ${e.message}`));
+      a.error.on((e) => setAviso(`A partitura não abriu: ${e.message}`));
       tabApi.current = a;
     }
     tabApi.current.tex(tex);
@@ -130,7 +133,7 @@ export function Dedilhado({ videoId, capo, rolador }: Props) {
     }
   }
 
-  if (erro) return <p role="alert" className="mt-8 text-erro">{erro}</p>;
+  if (erro && !tex) return <p role="alert" className="mt-8 text-erro">{erro}</p>;
   if (!dados) return <p className="mt-8 text-apagada">Abrindo o dedilhado…</p>;
 
   if (dados.estado === "gerando")
@@ -163,7 +166,7 @@ export function Dedilhado({ videoId, capo, rolador }: Props) {
   if (dados.vazio)
     return (
       <p className="mt-8 max-w-[56ch] text-apagada">
-        Não achei notas de violão neste vídeo. O dedilhado funciona com voz e violão, ou violão solo.
+        Não achei as notas e o pulso do violão neste vídeo. O dedilhado funciona com voz e violão, ou violão solo.
       </p>
     );
 

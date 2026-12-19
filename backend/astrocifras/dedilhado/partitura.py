@@ -84,6 +84,7 @@ def musicxml(base: Base, tab: list[list[Posicao]], titulo: str, capo: int = 0) -
     parte.append(clef.Treble8vbClef())
     parte.append(meter.TimeSignature(f"{base.tempos_por_compasso}/4"))
     parte.append(tempo.MetronomeMark(number=round(base.bpm) or 80))
+    anterior = None
     for compasso in por_compasso(base, tab):
         medida = stream.Measure()
         for pos, acorde, dur in _duracoes(compasso, spc):
@@ -98,11 +99,13 @@ def musicxml(base: Base, tab: list[list[Posicao]], titulo: str, capo: int = 0) -
                 notas.append(n)
             el = chord.Chord(notas, quarterLength=ql) if len(notas) > 1 else notas[0]
             el.quarterLength = ql
-            if acorde and acorde != "N":
+            # A cifra vai em cima só onde o acorde muda, como na partitura em alphaTex.
+            if acorde and acorde != "N" and acorde != anterior:
                 try:
                     medida.append(harmony.ChordSymbol(transpor(acorde, -capo).replace("7M", "maj7")))
                 except Exception:
                     pass  # nome que o music21 não entende fica sem cifra em cima, a nota vai igual
+            anterior = acorde
             medida.append(el)
         parte.append(medida)
     partitura = stream.Score([parte])

@@ -87,3 +87,13 @@ def test_exportar(cliente):
     nomes = [n for n, _ in c.salvos]
     assert nomes == ["Teste - dedilhado.musicxml", "Teste - dedilhado.mid"]
     assert c.salvos[1][1].startswith(b"MThd")
+
+
+def test_musicxml_poe_a_cifra_so_onde_o_acorde_muda():
+    from astrocifras.dedilhado.grade import Base, Evento
+    from astrocifras.dedilhado.partitura import musicxml
+    from astrocifras.dedilhado.tab import tablatura
+
+    base = Base([Evento(s, [55], "G") for s in (0, 4, 8, 12)], 4, 80.0, 16, [])
+    xml = musicxml(base, tablatura(base, 0), "x", 0).decode()
+    assert xml.count("<harmony") == 1

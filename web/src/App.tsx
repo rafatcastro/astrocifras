@@ -31,7 +31,14 @@ export default function App() {
     const ultima = localStorage.getItem("astrocifras.ultima");
     if (ultima) api.cifra(ultima).then(setCifra).catch(() => localStorage.removeItem("astrocifras.ultima"));
     // Fechar e reabrir a janela no meio do processamento não perde o andamento.
-    api.jobsAtivos().then((js) => js[0] && setJob(js[0])).catch(() => {});
+    // Só a cifra ainda por sair: o dedilhado (pedido à parte, ou o que segue a cifra pronta) a aba Dedilhado acompanha.
+    api
+      .jobsAtivos()
+      .then((js) => {
+        const pendente = js.find((j) => j.tipo !== "dedilhado" && j.etapa !== "dedilhado");
+        if (pendente) setJob(pendente);
+      })
+      .catch(() => {});
   }, [recarregar]);
 
   useEffect(() => {

@@ -11,7 +11,7 @@ export type Dedilhado =
       estado: "pronto"; vazio: boolean; padroes: Padrao[]; compassos: number; bpm: number;
       tempos_por_compasso: number; alphatex: string;
     };
-export type Job = { job_id: string | null; video_id: string; url?: string; etapa: Etapa; mensagem: string };
+export type Job = { job_id: string | null; video_id: string; url?: string; etapa: Etapa; mensagem: string; tipo?: "cifra" | "dedilhado" };
 
 async function pedir<T>(caminho: string, init?: RequestInit): Promise<T> {
   const r = await fetch(caminho, { headers: { "Content-Type": "application/json" }, ...init });
