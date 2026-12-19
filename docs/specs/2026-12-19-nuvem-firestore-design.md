@@ -31,3 +31,8 @@ perder nada se o disco morrer.
 
 Login obrigatório, apagar a conta pela tela, mais de uma conta na mesma máquina (entrar com outra junta as cifras
 da máquina nela).
+
+## Projeto
+
+Firebase `astrocifras-f3eb71` (isolado, só para o Astrocifras; Firestore em `southamerica-east1`, provedor Google
+ligado). As regras moram em `firestore.rules` e sobem com `firebase deploy --only firestore:rules`.
