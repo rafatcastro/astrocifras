@@ -17,7 +17,7 @@ from .teoria import transpor, usa_bemois
 ETAPAS = ["baixando", "separando", "acordes", "letra", "alinhando"]
 
 
-def _guardado(arquivo: Path, calcular: Callable[[], object]):
+def guardado(arquivo: Path, calcular: Callable[[], object]):
     if arquivo.exists():
         return json.loads(arquivo.read_text())
     valor = calcular()
@@ -25,7 +25,8 @@ def _guardado(arquivo: Path, calcular: Callable[[], object]):
     return valor
 
 
-def rodar(url: str, avisar: Callable[[str], None] = lambda _e: None) -> Cifra:
+def preparar(url: str, avisar: Callable[[str], None]):
+    """Baixa e separa (ou acha no cache): (video_id, pasta, wav, título, voz, instrumental)."""
     video_id = id_do_video(url)
     if not video_id:
         raise ValueError("Esse link não parece ser de um vídeo do YouTube.")
@@ -38,21 +39,31 @@ def rodar(url: str, avisar: Callable[[str], None] = lambda _e: None) -> Cifra:
     from .etapas.separar import separar
 
     voz, instrumental = separar(wav, pasta)
+    return video_id, pasta, wav, titulo, voz, instrumental
+
+
+def acordes_da_musica(pasta: Path, instrumental: Path) -> list[SegmentoAcorde]:
+    from .etapas.acordes import acordes
+
+    return [SegmentoAcorde(**s) for s in guardado(pasta / "acordes.json",
+                                                   lambda: [asdict(s) for s in acordes(instrumental)])]
+
+
+def rodar(url: str, avisar: Callable[[str], None] = lambda _e: None) -> Cifra:
+    video_id, pasta, wav, titulo, voz, instrumental = preparar(url, avisar)
 
     avisar("acordes")
-    from .etapas.acordes import acordes
     from .etapas.ritmo import batidas
     from .etapas.tom import tom
 
-    segs = [SegmentoAcorde(**s) for s in _guardado(pasta / "acordes.json",
-                                                   lambda: [asdict(s) for s in acordes(instrumental)])]
-    ritmo = _guardado(pasta / "ritmo.json", lambda: dict(zip(("batidas", "bpm"), batidas(wav))))
-    tonalidade = _guardado(pasta / "tom.json", lambda: tom(instrumental))
+    segs = acordes_da_musica(pasta, instrumental)
+    ritmo = guardado(pasta / "ritmo.json", lambda: dict(zip(("batidas", "bpm"), batidas(wav))))
+    tonalidade = guardado(pasta / "tom.json", lambda: tom(instrumental))
 
     avisar("letra")
     from .etapas.letra import letra
 
-    palavras = [Palavra(**p) for p in _guardado(pasta / "letra.json", lambda: [asdict(p) for p in letra(voz)])]
+    palavras = [Palavra(**p) for p in guardado(pasta / "letra.json", lambda: [asdict(p) for p in letra(voz)])]
 
     avisar("alinhando")
     bemois = usa_bemois(tonalidade)

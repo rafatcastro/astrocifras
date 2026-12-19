@@ -22,7 +22,37 @@ class Banco:
                     video_id TEXT PRIMARY KEY, titulo TEXT NOT NULL, url TEXT NOT NULL,
                     dados TEXT NOT NULL, criado_em REAL NOT NULL, editado_em REAL)"""
             )
+            self._con.execute(
+                """CREATE TABLE IF NOT EXISTS dedilhados (
+                    video_id TEXT PRIMARY KEY, estado TEXT NOT NULL, dados TEXT, mensagem TEXT,
+                    criado_em REAL NOT NULL)"""
+            )
             self._con.commit()
+
+    def salvar_dedilhado(self, video_id: str, dados: dict) -> None:
+        self._gravar_dedilhado(video_id, "pronto", json.dumps(dados), None)
+
+    def erro_dedilhado(self, video_id: str, mensagem: str) -> None:
+        self._gravar_dedilhado(video_id, "erro", None, mensagem)
+
+    def _gravar_dedilhado(self, video_id, estado, dados, mensagem) -> None:
+        with self._trava:
+            self._con.execute(
+                """INSERT INTO dedilhados (video_id, estado, dados, mensagem, criado_em) VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(video_id) DO UPDATE SET estado=excluded.estado, dados=excluded.dados,
+                   mensagem=excluded.mensagem, criado_em=excluded.criado_em""",
+                (video_id, estado, dados, mensagem, time.time()),
+            )
+            self._con.commit()
+
+    def obter_dedilhado(self, video_id: str) -> tuple[str, dict | None, str | None] | None:
+        with self._trava:
+            linha = self._con.execute(
+                "SELECT estado, dados, mensagem FROM dedilhados WHERE video_id = ?", (video_id,)
+            ).fetchone()
+        if not linha:
+            return None
+        return linha[0], json.loads(linha[1]) if linha[1] else None, linha[2]
 
     def salvar(self, cifra: Cifra) -> None:
         with self._trava:
@@ -60,6 +90,7 @@ class Banco:
 
     def apagar(self, video_id: str) -> bool:
         with self._trava:
+            self._con.execute("DELETE FROM dedilhados WHERE video_id = ?", (video_id,))
             cur = self._con.execute("DELETE FROM cifras WHERE video_id = ?", (video_id,))
             self._con.commit()
         return cur.rowcount > 0

@@ -88,3 +88,24 @@ def test_musicxml_e_midi():
     tab = tablatura(base, 0)
     assert b"<score-partwise" in musicxml(base, tab, "Teste", 0)
     assert midi(base).startswith(b"MThd")
+
+
+def test_padrao_tolera_o_ruido_da_transcricao():
+    # Compassos de verdade de "Linda Demais" (21, 27, 28): o mesmo esqueleto P . P . M I com tropeços.
+    P, I, M, A = 50, 55, 59, 64  # notas que caem nas cordas 4, 3, 2, 1 no molde de G
+    compassos = [
+        [(0, P), (4, P), (8, M), (10, I)],
+        [(0, P), (4, P), (8, M), (10, I), (15, I), (15, M)],
+        [(0, A), (4, P), (8, M), (10, I), (12, P), (15, P)],
+        [(0, P), (5, P), (8, M), (11, I)],
+    ]
+    eventos = []
+    for c, notas in enumerate(compassos):
+        por_slot = {}
+        for slot, m in notas:
+            por_slot.setdefault(slot, []).append(m)
+        eventos += [Evento(c * 16 + slot, sorted(ms), "G") for slot, ms in sorted(por_slot.items())]
+    base = _base(eventos)
+    ps = padroes(base, tablatura(base, 0))
+    assert ps[0]["compassos"] == [1, 2, 3, 4]
+    assert ps[0]["texto"] == "P-P-M-I"

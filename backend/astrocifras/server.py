@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from .banco import Banco
 from .config import pasta_dados
 from .etapas.baixar import id_do_video
-from .fila import Fila, Rodar
+from .fila import Dedilhar, Fila, Rodar
 from .modelos import Cifra
 
 _HOSTS = {"127.0.0.1", "localhost"}
@@ -23,6 +23,27 @@ _HOSTS = {"127.0.0.1", "localhost"}
 
 class PedidoJob(BaseModel):
     url: str
+
+
+class PedidoExportar(BaseModel):
+    formato: str
+    capo: int = 0
+
+
+def _salvar_e_mostrar(nome: str, dados: bytes) -> None:
+    """Grava em ~/Downloads (sem sobrescrever) e mostra no Finder: a janela do app não baixa arquivos."""
+    import subprocess
+
+    pasta = Path.home() / "Downloads"
+    pasta.mkdir(exist_ok=True)
+    caminho = pasta / nome
+    base, ext = caminho.stem, caminho.suffix
+    n = 2
+    while caminho.exists():
+        caminho = pasta / f"{base} ({n}){ext}"
+        n += 1
+    caminho.write_bytes(dados)
+    subprocess.run(["open", "-R", str(caminho)], check=False)
 
 
 def _pasta_web() -> Path | None:
@@ -37,9 +58,9 @@ def _abrir_no_navegador(url: str) -> None:
     subprocess.run(["open", url], check=False)
 
 
-def criar_app(banco: Banco, rodar: Rodar) -> FastAPI:
+def criar_app(banco: Banco, rodar: Rodar, dedilhar: Dedilhar | None = None) -> FastAPI:
     app = FastAPI(title="Astrocifras")
-    fila = Fila(banco, rodar)
+    fila = Fila(banco, rodar, dedilhar)
 
     @app.middleware("http")
     async def guarda(request: Request, call_next):
@@ -83,6 +104,64 @@ def criar_app(banco: Banco, rodar: Rodar) -> FastAPI:
         if not video_id:
             raise HTTPException(400, "Só links do YouTube.")
         _abrir_no_navegador(f"https://www.youtube.com/watch?v={video_id}")
+        return {"ok": True}
+
+    def _montar_dedilhado(video_id: str, capo: int):
+        from .dedilhado.grade import Base
+        from .dedilhado.tab import tablatura
+
+        cifra = banco.obter(video_id)
+        guardado = banco.obter_dedilhado(video_id)
+        if not cifra or not guardado or guardado[0] != "pronto":
+            raise HTTPException(404, "Dedilhado não encontrado.")
+        if not 0 <= capo <= 12:
+            raise HTTPException(400, "Capotraste entre 0 e 12.")
+        base = Base.from_dict(guardado[1])
+        return cifra, base, tablatura(base, capo)
+
+    @app.get("/api/dedilhado/{video_id}")
+    def dedilhado(video_id: str, capo: int = 0):
+        from .dedilhado.padrao import padroes
+        from .dedilhado.partitura import alphatex
+        from .dedilhado.tab import por_compasso
+
+        if fila.faz_dedilhado and fila.ativo_do(video_id):
+            return {"estado": "gerando"}
+        guardado = banco.obter_dedilhado(video_id)
+        if not guardado:
+            return {"estado": "ausente"}
+        if guardado[0] == "erro":
+            return {"estado": "erro", "mensagem": guardado[2] or ""}
+        cifra, base, tab = _montar_dedilhado(video_id, capo)
+        return {
+            "estado": "pronto",
+            "vazio": not base.eventos,
+            "padroes": padroes(base, tab),
+            "compassos": len(por_compasso(base, tab)),
+            "bpm": base.bpm,
+            "tempos_por_compasso": base.tempos_por_compasso,
+            "alphatex": alphatex(base, tab, cifra.titulo, capo),
+        }
+
+    @app.post("/api/dedilhado/{video_id}")
+    def pedir_dedilhado(video_id: str):
+        cifra = banco.obter(video_id)
+        if not cifra:
+            raise HTTPException(404, "Cifra não encontrada.")
+        if not fila.faz_dedilhado:
+            raise HTTPException(400, "Este servidor não tira dedilhado.")
+        return fila.enfileirar(f"https://www.youtube.com/watch?v={video_id}", video_id, "dedilhado").to_dict()
+
+    @app.post("/api/dedilhado/{video_id}/exportar")
+    def exportar(video_id: str, pedido: PedidoExportar):
+        from .dedilhado.partitura import midi, musicxml
+
+        if pedido.formato not in ("musicxml", "mid"):
+            raise HTTPException(400, "Formato: musicxml ou mid.")
+        cifra, base, tab = _montar_dedilhado(video_id, pedido.capo)
+        dados = musicxml(base, tab, cifra.titulo, pedido.capo) if pedido.formato == "musicxml" else midi(base)
+        nome = "".join(ch for ch in cifra.titulo if ch not in '/:\\') or video_id
+        _salvar_e_mostrar(f"{nome} - dedilhado.{pedido.formato}", dados)
         return {"ok": True}
 
     @app.get("/api/cifras")
@@ -133,13 +212,14 @@ def _porta_livre(preferida: int = 7788) -> int:
 def main() -> None:
     import uvicorn
 
+    from .dedilhado import gerar
     from .pipeline import rodar
 
     # Aberto pelo Dock, o app não herda o PATH do terminal: o ffmpeg e o deno (que resolve o desafio
     # do YouTube) moram no Homebrew.
     os.environ["PATH"] = os.pathsep.join(["/opt/homebrew/bin", "/usr/local/bin", os.environ.get("PATH", "")])
     porta = _porta_livre(int(os.environ.get("PORT", "7788")))
-    app = criar_app(Banco(pasta_dados() / "app.db"), rodar)
+    app = criar_app(Banco(pasta_dados() / "app.db"), rodar, gerar)
     print(f"ASTROCIFRAS_URL=http://127.0.0.1:{porta}", flush=True)
     sys.stdout.flush()
     uvicorn.run(app, host="127.0.0.1", port=porta, log_level="warning")
