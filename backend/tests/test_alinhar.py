@@ -77,3 +77,9 @@ def test_cifra_em_texto():
 def test_cifra_ida_e_volta_em_dict():
     cifra = Cifra(video_id="x", titulo="t", tom="D", bpm=90.0, linhas=[Linha("a", [(0, "D")])])
     assert Cifra.from_dict(cifra.to_dict()) == cifra
+
+
+def test_maiuscula_comeca_frase_nova():
+    palavras = _palavras("Vem fazer diferente O que mais ninguém faz Faz parte de mim", 10.0, passo=0.3)
+    letra = [l.texto for l in montar_linhas(palavras, [S(9, 20, "G")]) if l.texto]
+    assert letra == ["Vem fazer diferente", "O que mais ninguém faz", "Faz parte de mim"]

@@ -70,7 +70,11 @@ def _quebrar_em_frases(palavras: list[Palavra], pausa: float) -> list[list[Palav
         if frases:
             atual = frases[-1]
             tamanho = sum(len(x.texto.strip()) + 1 for x in atual)
-            if p.inicio - atual[-1].fim <= pausa and tamanho + len(p.texto.strip()) <= MAX_CARACTERES:
+            # O Whisper escreve maiúscula no começo de cada frase: é a quebra que a pausa não pega
+            # quando o cantor emenda um verso no outro.
+            frase_nova = p.texto.strip()[:1].isupper() and len(atual) >= 2
+            if (p.inicio - atual[-1].fim <= pausa and not frase_nova
+                    and tamanho + len(p.texto.strip()) <= MAX_CARACTERES):
                 atual.append(p)
                 continue
         frases.append([p])
