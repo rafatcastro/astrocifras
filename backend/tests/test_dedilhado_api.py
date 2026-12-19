@@ -97,3 +97,38 @@ def test_musicxml_poe_a_cifra_so_onde_o_acorde_muda():
     base = Base([Evento(s, [55], "G") for s in (0, 4, 8, 12)], 4, 80.0, 16, [])
     xml = musicxml(base, tablatura(base, 0), "x", 0).decode()
     assert xml.count("<harmony") == 1
+
+
+def test_audio_so_das_faixas_conhecidas(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from astrocifras.banco import Banco
+    from astrocifras.modelos import Cifra
+    from astrocifras.server import criar_app
+
+    monkeypatch.setenv("ASTROCIFRAS_DATA", str(tmp_path))
+    banco = Banco(tmp_path / "app.db")
+    banco.salvar(Cifra(video_id="abcdefghijk", titulo="t", tom="G", bpm=60, linhas=[], url="u"))
+    pasta = tmp_path / "jobs" / "abcdefghijk"
+    (pasta / "htdemucs/audio").mkdir(parents=True)
+    (pasta / "htdemucs/audio/no_vocals.wav").write_bytes(b"RIFF....WAVE")
+    c = TestClient(criar_app(banco, lambda *a: None), base_url="http://127.0.0.1")
+    assert c.get("/api/dedilhado/abcdefghijk/audio?faixa=violao").content == b"RIFF....WAVE"
+    assert c.get("/api/dedilhado/abcdefghijk/audio?faixa=original").status_code == 404
+    assert c.get("/api/dedilhado/abcdefghijk/audio?faixa=../../app.db").status_code == 404
+    assert c.get("/api/dedilhado/zzzzzzzzzzz/audio").status_code == 404
+
+
+def test_dedilhado_de_versao_antiga_e_refeito(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from astrocifras.banco import Banco
+    from astrocifras.modelos import Cifra
+    from astrocifras.server import criar_app
+
+    banco = Banco(tmp_path / "app.db")
+    banco.salvar(Cifra(video_id="abcdefghijk", titulo="t", tom="G", bpm=60, linhas=[], url="u"))
+    banco.salvar_dedilhado("abcdefghijk", {"eventos": [], "tempos_por_compasso": 4, "bpm": 60, "total_slots": 0})
+    pedidos = []
+    c = TestClient(criar_app(banco, lambda *a: None, lambda url, avisar: pedidos.append(url)), base_url="http://127.0.0.1")
+    assert c.get("/api/dedilhado/abcdefghijk").json()["estado"] == "gerando"

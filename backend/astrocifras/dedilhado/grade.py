@@ -10,14 +10,17 @@ from statistics import median
 from ..modelos import SegmentoAcorde
 from .notas import Nota
 
-POR_TEMPO = 4  # semicolcheias
+POR_TEMPO = 4  # semicolcheias (o padrão; o dedilhado gera em fusas, 8, para as notas rápidas)
 MAX_NOTAS = 6  # seis cordas
+VERSAO = 2  # base guardada com versão menor é refeita (a 1 não tinha duração, força nem arpejo, e o pulso trocava de nível)
+ARPEJO = 0.03  # 3+ notas espalhadas por mais que isso no mesmo ponto: arpejo (brush), não acorde plaqueado
 
 
 @dataclass
 class Grade:
-    tempos: list[float]  # instante de cada semicolcheia
+    tempos: list[float]  # instante de cada ponto da grade
     tempos_por_compasso: int
+    por_tempo: int = POR_TEMPO
 
     def indice_do(self, t: float) -> int:
         i = bisect.bisect_left(self.tempos, t)
@@ -33,6 +36,9 @@ class Evento:
     slot: int  # semicolcheia desde o começo da grade (que começa num tempo forte)
     notas: list[int]  # MIDI, do grave ao agudo
     acorde: str
+    fim: int = 0  # semicolcheia em que a nota mais longa para de soar (0 = até o próximo ponto)
+    forca: float = 0.5  # a da nota mais forte, de 0 a 1
+    arpejo: str = ""  # "d" do grave ao agudo, "u" do agudo ao grave
 
 
 @dataclass
@@ -42,24 +48,32 @@ class Base:
     bpm: float
     total_slots: int
     tempos: list[float] = field(default_factory=list)
+    por_tempo: int = POR_TEMPO
 
     @property
     def slots_por_compasso(self) -> int:
-        return self.tempos_por_compasso * POR_TEMPO
+        return self.tempos_por_compasso * self.por_tempo
 
     def to_dict(self) -> dict:
         return {
-            "eventos": [{"slot": e.slot, "notas": e.notas, "acorde": e.acorde} for e in self.eventos],
+            "versao": VERSAO,
+            "eventos": [
+                {"slot": e.slot, "notas": e.notas, "acorde": e.acorde, "fim": e.fim, "forca": e.forca, "arpejo": e.arpejo}
+                for e in self.eventos
+            ],
             "tempos_por_compasso": self.tempos_por_compasso, "bpm": self.bpm,
-            "total_slots": self.total_slots, "tempos": self.tempos,
+            "total_slots": self.total_slots, "tempos": self.tempos, "por_tempo": self.por_tempo,
         }
 
     @classmethod
     def from_dict(cls, d: dict) -> Base:
         return cls(
-            eventos=[Evento(e["slot"], list(e["notas"]), e["acorde"]) for e in d["eventos"]],
+            eventos=[
+                Evento(e["slot"], list(e["notas"]), e["acorde"], e.get("fim", 0), e.get("forca", 0.5), e.get("arpejo", ""))
+                for e in d["eventos"]
+            ],
             tempos_por_compasso=d["tempos_por_compasso"], bpm=d["bpm"],
-            total_slots=d["total_slots"], tempos=d.get("tempos", []),
+            total_slots=d["total_slots"], tempos=d.get("tempos", []), por_tempo=d.get("por_tempo", POR_TEMPO),
         )
 
 
@@ -71,7 +85,9 @@ def _compasso(batidas: list[tuple[float, int]]) -> int:
     return Counter(antes_do_um).most_common(1)[0][0]
 
 
-def fazer_grade(batidas: list[tuple[float, int]], inicio_musica: float, fim_musica: float | None = None) -> Grade:
+def fazer_grade(
+    batidas: list[tuple[float, int]], inicio_musica: float, fim_musica: float | None = None, por_tempo: int = POR_TEMPO,
+) -> Grade:
     tpc = _compasso(batidas)
     tempos = [t for t, _ in batidas]
     passo = median(b - a for a, b in zip(tempos, tempos[1:])) if len(tempos) > 1 else 0.5
@@ -86,9 +102,9 @@ def fazer_grade(batidas: list[tuple[float, int]], inicio_musica: float, fim_musi
         tempos.append(tempos[-1] + passo)
     grade = []
     for a, b in zip(tempos, tempos[1:]):
-        grade += [a + (b - a) * k / POR_TEMPO for k in range(POR_TEMPO)]
+        grade += [a + (b - a) * k / por_tempo for k in range(por_tempo)]
     grade.append(tempos[-1])
-    return Grade([round(t, 4) for t in grade], tpc)
+    return Grade([round(t, 4) for t in grade], tpc, por_tempo)
 
 
 def _acorde_em(acordes: list[SegmentoAcorde], t: float) -> str:
@@ -98,16 +114,71 @@ def _acorde_em(acordes: list[SegmentoAcorde], t: float) -> str:
     return "N"
 
 
-def quantizar(notas: list[Nota], grade: Grade, acordes: list[SegmentoAcorde]) -> Base:
-    por_slot: dict[int, dict[int, float]] = {}
+def _arpejo(notas: list[Nota]) -> str:
+    if len(notas) < 3:
+        return ""
+    por_tempo = sorted(notas, key=lambda n: n.inicio)
+    if por_tempo[-1].inicio - por_tempo[0].inicio < ARPEJO:
+        return ""
+    alturas = [n.midi for n in por_tempo]
+    if alturas == sorted(alturas):
+        return "d"
+    if alturas == sorted(alturas, reverse=True):
+        return "u"
+    return ""
+
+
+def _pontos(notas: list[Nota], grade: Grade):
+    """(ponto da grade, notas) de cada ataque.
+
+    Numa grade em fusas, cada nota vai para a semicolcheia mais perto: a mão direita quase sempre está nela, e a
+    fusa só por imprecisão do tempo poluiria a partitura. A exceção é quando dois ataques distintos (mais que 40%
+    de uma semicolcheia entre eles) caem na mesma semicolcheia: são notas rápidas, e cada grupo fica na sua fusa.
+    """
+    if grade.por_tempo <= POR_TEMPO:
+        por: dict[int, list[Nota]] = {}
+        for n in notas:
+            por.setdefault(grade.indice_do(n.inicio), []).append(n)
+        return sorted(por.items())
+    passo = grade.por_tempo // POR_TEMPO  # pontos da grade por semicolcheia
+    por16: dict[int, list[Nota]] = {}
     for n in notas:
-        slot = grade.indice_do(n.inicio)
+        i = grade.indice_do(n.inicio)
+        candidatos = [k for k in (i - i % passo, i - i % passo + passo) if k < len(grade.tempos)]
+        s = min(candidatos, key=lambda k: abs(grade.tempos[k] - n.inicio))
+        por16.setdefault(s, []).append(n)
+    out: dict[int, list[Nota]] = {}
+    for s, grupo in por16.items():
+        grupo.sort(key=lambda n: n.inicio)
+        semi = grade.tempos[min(s + passo, len(grade.tempos) - 1)] - grade.tempos[s] or 0.25
+        lacunas = [(b.inicio - a.inicio, k + 1) for k, (a, b) in enumerate(zip(grupo, grupo[1:]))]
+        maior = max(lacunas, default=(0.0, 0))
+        if maior[0] < 0.4 * semi:
+            out.setdefault(s, []).extend(grupo)
+            continue
+        cedo, tarde = grupo[: maior[1]], grupo[maior[1]:]
+        p_cedo = grade.indice_do(sum(n.inicio for n in cedo) / len(cedo))
+        p_tarde = max(p_cedo + 1, grade.indice_do(sum(n.inicio for n in tarde) / len(tarde)))
+        out.setdefault(p_cedo, []).extend(cedo)
+        out.setdefault(min(p_tarde, len(grade.tempos) - 1), []).extend(tarde)
+    return sorted(out.items())
+
+
+def quantizar(notas: list[Nota], grade: Grade, acordes: list[SegmentoAcorde]) -> Base:
+    por_slot: dict[int, dict[int, Nota]] = {}
+    for slot, grupo in _pontos(notas, grade):
         atual = por_slot.setdefault(slot, {})
-        atual[n.midi] = max(atual.get(n.midi, 0.0), n.forca)
+        for n in grupo:
+            if n.midi not in atual or n.forca > atual[n.midi].forca:
+                atual[n.midi] = n
     eventos = []
     for slot in sorted(por_slot):
-        fortes = sorted(por_slot[slot], key=lambda m: -por_slot[slot][m])[:MAX_NOTAS]
-        eventos.append(Evento(slot, sorted(fortes), _acorde_em(acordes, grade.tempos[slot])))
+        fortes = sorted(por_slot[slot].values(), key=lambda n: -n.forca)[:MAX_NOTAS]
+        fim = max(slot + 1, max(grade.indice_do(n.fim) for n in fortes))
+        eventos.append(Evento(
+            slot, sorted(n.midi for n in fortes), _acorde_em(acordes, grade.tempos[slot]),
+            fim, round(max(n.forca for n in fortes), 3), _arpejo(fortes),
+        ))
     passo = (grade.tempos[-1] - grade.tempos[0]) / max(1, len(grade.tempos) - 1)
-    bpm = round(60.0 / (passo * POR_TEMPO), 1) if passo > 0 else 0.0
-    return Base(eventos, grade.tempos_por_compasso, bpm, len(grade.tempos) - 1, grade.tempos)
+    bpm = round(60.0 / (passo * grade.por_tempo), 1) if passo > 0 else 0.0
+    return Base(eventos, grade.tempos_por_compasso, bpm, len(grade.tempos) - 1, grade.tempos, grade.por_tempo)

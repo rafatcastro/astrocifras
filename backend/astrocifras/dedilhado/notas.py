@@ -8,7 +8,6 @@ from pathlib import Path
 MIDI_MIN, MIDI_MAX = 40, 88  # Mi grave solto até a casa 24 da 1ª corda
 FORCA_MIN = 0.35
 DURACAO_MIN = 0.05
-COLADA = 0.04  # a mesma nota de novo em menos que isso é o basic-pitch partindo uma nota longa
 
 
 @dataclass
@@ -29,16 +28,19 @@ def limpar(notas: list[tuple]) -> list[Nota]:
     ultima: dict[int, Nota] = {}
     for n in boas:
         anterior = ultima.get(n.midi)
-        if anterior and n.inicio - anterior.fim <= COLADA:
-            anterior.fim = max(anterior.fim, n.fim)
-            continue
+        # A mesma nota logo depois da outra é a corda tocada de novo: o basic-pitch só abre nota com ataque.
+        # Juntar as coladas (como antes) jogava fora um terço das notas de um dedilhado.
+        if anterior and n.inicio < anterior.fim:
+            anterior.fim = n.inicio
         out.append(n)
         ultima[n.midi] = n
     return out
 
 
-def transcrever(wav: Path) -> list[Nota]:
+def transcrever(wav: Path) -> list[tuple[float, float, int, float]]:
+    """A saída crua do basic-pitch (início, fim, MIDI, força): o cache guarda isto, e a limpeza pode mudar sem
+    transcrever de novo."""
     from basic_pitch.inference import predict
 
     _, _, eventos = predict(str(wav))
-    return limpar(eventos)
+    return [(float(i), float(f), int(m), float(c)) for i, f, m, c, *_ in eventos]

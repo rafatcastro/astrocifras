@@ -8,17 +8,19 @@ import sys
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .banco import Banco
-from .config import pasta_dados
+from .config import pasta_dados, pasta_job
 from .etapas.baixar import id_do_video
 from .fila import Dedilhar, Fila, Rodar
 from .modelos import Cifra
 
 _HOSTS = {"127.0.0.1", "localhost"}
+# O áudio que a aba Dedilhado toca junto com a partitura: o violão (sem a voz) e o vídeo inteiro.
+_FAIXAS = {"violao": "htdemucs/audio/no_vocals.wav", "original": "audio.wav"}
 
 
 class PedidoJob(BaseModel):
@@ -121,8 +123,9 @@ def criar_app(banco: Banco, rodar: Rodar, dedilhar: Dedilhar | None = None) -> F
 
     @app.get("/api/dedilhado/{video_id}")
     def dedilhado(video_id: str, capo: int = 0):
+        from .dedilhado.grade import VERSAO
         from .dedilhado.padrao import padroes
-        from .dedilhado.partitura import alphatex
+        from .dedilhado.partitura import alphatex, andamento, sincronia
         from .dedilhado.tab import por_compasso
 
         if fila.faz_dedilhado and fila.ativo_do(video_id):
@@ -132,6 +135,10 @@ def criar_app(banco: Banco, rodar: Rodar, dedilhar: Dedilhar | None = None) -> F
             return {"estado": "ausente"}
         if guardado[0] == "erro":
             return {"estado": "erro", "mensagem": guardado[2] or ""}
+        if fila.faz_dedilhado and (guardado[1] or {}).get("versao", 1) < VERSAO and banco.obter(video_id):
+            # Tirado por uma versão que perdia notas e trocava o andamento: refaz sozinho (o cache do áudio fica).
+            fila.enfileirar(f"https://www.youtube.com/watch?v={video_id}", video_id, "dedilhado")
+            return {"estado": "gerando"}
         cifra, base, tab = _montar_dedilhado(video_id, capo)
         return {
             "estado": "pronto",
@@ -139,9 +146,22 @@ def criar_app(banco: Banco, rodar: Rodar, dedilhar: Dedilhar | None = None) -> F
             "padroes": padroes(base, tab),
             "compassos": len(por_compasso(base, tab)),
             "bpm": base.bpm,
+            "andamento": andamento(base, tab),
             "tempos_por_compasso": base.tempos_por_compasso,
             "alphatex": alphatex(base, tab, cifra.titulo, capo),
+            "sincronia": sincronia(base, tab),
+            "audio": {f: (pasta_job(video_id) / c).exists() for f, c in _FAIXAS.items()},
         }
+
+    @app.get("/api/dedilhado/{video_id}/audio")
+    def audio(video_id: str, faixa: str = "violao"):
+        # Só os dois arquivos do cache da música: o id passa pela mesma validação de sempre e a faixa é um nome fixo.
+        if faixa not in _FAIXAS or not banco.obter(video_id):
+            raise HTTPException(404, "Áudio não encontrado.")
+        arquivo = pasta_job(video_id) / _FAIXAS[faixa]
+        if not arquivo.exists():
+            raise HTTPException(404, "Áudio não encontrado.")
+        return FileResponse(arquivo, media_type="audio/wav")
 
     @app.post("/api/dedilhado/{video_id}")
     def pedir_dedilhado(video_id: str):

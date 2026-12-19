@@ -12,12 +12,12 @@ PARECIDO = 0.55
 _DEDO = {6: "P", 5: "P", 4: "P", 3: "I", 2: "M", 1: "A"}
 
 
-def _desenho(compasso) -> frozenset[tuple[int, str]]:
-    itens = set()
+def _desenho(compasso, por_tempo: int = 4) -> frozenset[tuple[int, str]]:
+    """O desenho em semicolcheias: a fusa de uma nota rápida não muda o padrão da mão direita."""
+    por_semi: dict[int, set[str]] = {}
     for slot, posicoes, _ in compasso:
-        dedos = sorted({_DEDO[c] for c, _ in posicoes}, key="PIMA".index)
-        itens.add((slot, "+".join(dedos)))
-    return frozenset(itens)
+        por_semi.setdefault(slot * 4 // por_tempo, set()).update(_DEDO[c] for c, _ in posicoes)
+    return frozenset((s, "+".join(sorted(d, key="PIMA".index))) for s, d in por_semi.items())
 
 
 def _parecido(a: frozenset, b: frozenset) -> float:
@@ -38,7 +38,7 @@ def _parecido(a: frozenset, b: frozenset) -> float:
 
 
 def padroes(base: Base, tab: list[list[Posicao]]) -> list[dict]:
-    compassos = [(n, _desenho(c)) for n, c in enumerate(por_compasso(base, tab), start=1) if c]
+    compassos = [(n, _desenho(c, base.por_tempo)) for n, c in enumerate(por_compasso(base, tab), start=1) if c]
     grupos: list[list[tuple[int, frozenset]]] = []
     for numero, d in compassos:
         # Compara com todos os membros do grupo: um compasso parecido com a maioria entra.

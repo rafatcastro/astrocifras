@@ -9,8 +9,12 @@ export type Dedilhado =
   | { estado: "erro"; mensagem: string }
   | {
       estado: "pronto"; vazio: boolean; padroes: Padrao[]; compassos: number; bpm: number;
+      andamento: { medio: number; min: number; max: number };
       tempos_por_compasso: number; alphatex: string;
+      sincronia: { compasso: number; posicao: number; ms: number }[];
+      audio: { violao: boolean; original: boolean };
     };
+export type Faixa = "violao" | "original" | "sintetizado";
 export type Job = { job_id: string | null; video_id: string; url?: string; etapa: Etapa; mensagem: string; tipo?: "cifra" | "dedilhado" };
 
 async function pedir<T>(caminho: string, init?: RequestInit): Promise<T> {
@@ -34,5 +38,10 @@ export const api = {
   pedirDedilhado: (id: string) => pedir<Job>(`/api/dedilhado/${id}`, { method: "POST" }),
   exportar: (id: string, formato: "musicxml" | "mid", capo: number) =>
     pedir<{ ok: true }>(`/api/dedilhado/${id}/exportar`, { method: "POST", body: JSON.stringify({ formato, capo }) }),
+  audio: async (id: string, faixa: "violao" | "original") => {
+    const r = await fetch(`/api/dedilhado/${id}/audio?faixa=${faixa}`);
+    if (!r.ok) throw new Error("O áudio do vídeo não está mais guardado. Tire o dedilhado de novo.");
+    return new Uint8Array(await r.arrayBuffer());
+  },
   apagar: (id: string) => pedir<{ ok: true }>(`/api/cifras/${id}`, { method: "DELETE" }),
 };

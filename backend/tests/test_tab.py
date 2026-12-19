@@ -77,10 +77,10 @@ def test_alphatex():
     assert "\\capo" not in tex
     assert "\\ts (4 4)" in tex
     assert "0.4.8" in tex and "2.1.8" in tex
-    assert '{txt "D"}' in tex
+    assert 'txt "D"' in tex
     com_capo = alphatex(base, tablatura(base, 2), "x", 2)
     assert "\\capo 2" in com_capo
-    assert '{txt "C"}' in com_capo  # o nome do acorde é o da forma (D com capo 2 = forma de C)
+    assert 'txt "C"' in com_capo  # o nome do acorde é o da forma (D com capo 2 = forma de C)
 
 
 def test_musicxml_e_midi():

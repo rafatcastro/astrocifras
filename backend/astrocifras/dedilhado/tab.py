@@ -11,7 +11,7 @@ from itertools import product
 
 from ..teoria import transpor
 from .braco import alcance, molde, posicoes
-from .grade import Base
+from .grade import Base, Evento
 
 Posicao = tuple[int, int]  # (corda, casa)
 ABERTURA_MAX = 3  # da casa mais baixa à mais alta presas: 4 casas
@@ -100,14 +100,20 @@ def tablatura(base: Base, capo: int = 0) -> list[list[Posicao]]:
     return [sorted(camadas[k][j][0], key=lambda pc: -pc[0]) for k, j in enumerate(escolha)]
 
 
-def por_compasso(base: Base, tab: list[list[Posicao]]) -> list[list[tuple[int, list[Posicao], str]]]:
-    """Os compassos com algo tocado, do primeiro ao último (os vazios das pontas saem): (semicolcheia, posições, acorde)."""
+def compassos_tocados(base: Base, tab: list[list[Posicao]]) -> list[tuple[int, list[tuple[int, list[Posicao], Evento]]]]:
+    """(índice do compasso na grade, [(ponto no compasso, posições, evento)]) do primeiro ao último compasso com
+    algo tocado. O índice na grade dá o instante do compasso (andamento e sincronia com o vídeo)."""
     spc = base.slots_por_compasso
     compassos: dict[int, list] = {}
     for e, pos in zip(base.eventos, tab):
         if pos:
-            compassos.setdefault(e.slot // spc, []).append((e.slot % spc, list(pos), e.acorde))
+            compassos.setdefault(e.slot // spc, []).append((e.slot % spc, list(pos), e))
     if not compassos:
         return []
     primeiro, ultimo = min(compassos), max(compassos)
-    return [compassos.get(b, []) for b in range(primeiro, ultimo + 1)]
+    return [(b, compassos.get(b, [])) for b in range(primeiro, ultimo + 1)]
+
+
+def por_compasso(base: Base, tab: list[list[Posicao]]) -> list[list[tuple[int, list[Posicao], str]]]:
+    """Os compassos com algo tocado, do primeiro ao último (os vazios das pontas saem): (ponto, posições, acorde)."""
+    return [[(s, pos, e.acorde) for s, pos, e in c] for _, c in compassos_tocados(base, tab)]
