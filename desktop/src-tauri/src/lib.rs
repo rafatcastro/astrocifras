@@ -6,6 +6,8 @@
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,6 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use tauri::{AppHandle, Manager, RunEvent, Url};
+
+// Dois "Tentar de novo" seguidos não podem rodar dois `uv sync` no mesmo venv.
+static SINCRONIZANDO: Mutex<()> = Mutex::new(());
 
 const BACKEND: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../backend");
 
@@ -73,7 +78,7 @@ fn subir(app: AppHandle) {
     let geracao = estado.geracao.fetch_add(1, Ordering::SeqCst) + 1;
 
     thread::spawn(move || {
-        let ainda_vale = |app: &AppHandle| app.state::<Estado>().geracao.load(Ordering::SeqCst) == geracao;
+        let ainda_vale = move |app: &AppHandle| app.state::<Estado>().geracao.load(Ordering::SeqCst) == geracao;
         let log = Arc::new(Mutex::new(
             OpenOptions::new().create(true).append(true).open(arquivo_de_log()).ok(),
         ));
@@ -99,6 +104,10 @@ fn subir(app: AppHandle) {
         };
 
         // Instala o que faltar no venv (na primeira vez demora; depois é instantâneo).
+        let _vez = SINCRONIZANDO.lock().unwrap();
+        if !ainda_vale(&app) {
+            return;
+        }
         anotar("== uv sync ==");
         let sync = Command::new(&uv)
             .args(["sync", "--frozen", "--project", BACKEND])
@@ -128,6 +137,8 @@ fn subir(app: AppHandle) {
             .env("PYTHONUNBUFFERED", "1")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            // Grupo próprio: ao sair, o app mata o grupo inteiro, com o Demucs que o servidor abriu.
+            .process_group(0)
             .spawn();
         let mut filho = match filho {
             Ok(f) => f,
@@ -138,7 +149,18 @@ fn subir(app: AppHandle) {
         };
         let stdout = filho.stdout.take().unwrap();
         let stderr = filho.stderr.take().unwrap();
-        *app.state::<Estado>().filho.lock().unwrap() = Some(filho);
+        {
+            let estado = app.state::<Estado>();
+            let mut atual = estado.filho.lock().unwrap();
+            if !ainda_vale(&app) {
+                matar(filho);
+                return;
+            }
+            if let Some(antigo) = atual.replace(filho) {
+                matar(antigo);
+            }
+        }
+        drop(_vez);
 
         let anotar_err = anotar.clone();
         thread::spawn(move || {
@@ -150,11 +172,25 @@ fn subir(app: AppHandle) {
         for l in BufReader::new(stdout).lines().map_while(Result::ok) {
             anotar(&l);
             if let Some(url) = l.strip_prefix("ASTROCIFRAS_URL=") {
-                if let (Some(janela), Ok(u)) = (app.get_webview_window("main"), Url::parse(url.trim())) {
-                    if ainda_vale(&app) {
-                        let _ = janela.navigate(u);
+                let url = url.trim().to_string();
+                let app = app.clone();
+                let ainda_vale = ainda_vale.clone();
+                // A linha sai antes de o uvicorn abrir a porta: navegar já daria "conexão recusada"
+                // e a janela ficaria parada no carregando, com o servidor vivo.
+                thread::spawn(move || {
+                    let endereco = url.trim_start_matches("http://").to_string();
+                    for _ in 0..300 {
+                        if TcpStream::connect(&endereco).is_ok() {
+                            break;
+                        }
+                        thread::sleep(std::time::Duration::from_millis(100));
                     }
-                }
+                    if let (Some(janela), Ok(u)) = (app.get_webview_window("main"), Url::parse(&url)) {
+                        if ainda_vale(&app) {
+                            let _ = janela.navigate(u);
+                        }
+                    }
+                });
             }
         }
 
@@ -167,10 +203,23 @@ fn subir(app: AppHandle) {
     });
 }
 
+fn matar(mut filho: Child) {
+    // SIGTERM no grupo (o uvicorn fecha direito e o Demucs vai junto); o SIGKILL garante o resto.
+    let _ = Command::new("/bin/kill").args(["-TERM", &format!("-{}", filho.id())]).status();
+    for _ in 0..20 {
+        if let Ok(Some(_)) = filho.try_wait() {
+            return;
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = Command::new("/bin/kill").args(["-KILL", &format!("-{}", filho.id())]).status();
+    let _ = filho.wait();
+}
+
 fn parar(app: &AppHandle) {
-    if let Some(mut f) = app.state::<Estado>().filho.lock().unwrap().take() {
-        let _ = f.kill();
-        let _ = f.wait();
+    let filho = app.state::<Estado>().filho.lock().unwrap().take();
+    if let Some(f) = filho {
+        matar(f);
     }
 }
 

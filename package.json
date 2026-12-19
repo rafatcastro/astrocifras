@@ -5,7 +5,7 @@
   "scripts": {
     "dev:server": "cd backend && uv run astrocifras-server",
     "dev:web": "pnpm --filter astrocifras-web dev",
-    "test": "cd backend && uv run pytest -q",
+    "test": "node --test web/src/diagrama.test.ts && cd backend && uv run pytest -q",
     "build": "node scripts/build.mjs"
   }
 }

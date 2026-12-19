@@ -7,7 +7,7 @@ SUSTENIDOS.forEach((n, i) => (INDICE[n] = i));
 BEMOIS.forEach((n, i) => (INDICE[n] = i));
 
 const ACORDE = /^([A-G][#b]?)([^/]*)(?:\/([A-G][#b]?))?$/;
-const TONS_BEMOL = new Set(["F", "Bb", "Eb", "Ab", "Db", "Gb", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm"]);
+const TONS_BEMOL = new Set(["F", "Bb", "Eb", "Ab", "Db", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm"]);
 const FACEIS = new Set([
   "C", "D", "E", "G", "A", "Am", "Em", "Dm", "C7", "D7", "E7", "G7", "A7", "B7",
   "Am7", "Em7", "Dm7", "Dsus4", "Asus4", "Esus4", "Dsus2", "Asus2", "C7M", "G6",
@@ -16,10 +16,14 @@ const FACEIS = new Set([
 const mover = (nota: string, semitons: number, bemois: boolean) =>
   (bemois ? BEMOIS : SUSTENIDOS)[(((INDICE[nota] + semitons) % 12) + 12) % 12];
 
+const conhecido = (nota: string | undefined) => nota === undefined || nota in INDICE;
+
 export function transpor(acorde: string, semitons: number, bemois = false): string {
   const m = ACORDE.exec(acorde);
   if (!m) return acorde;
   const [, raiz, sufixo, baixo] = m;
+  // Cb, E#: o regex aceita, a tabela não. Fica como a pessoa escreveu em vez de virar "undefined".
+  if (!conhecido(raiz) || !conhecido(baixo)) return acorde;
   return mover(raiz, semitons, bemois) + sufixo + (baixo ? "/" + mover(baixo, semitons, bemois) : "");
 }
 
@@ -27,7 +31,7 @@ export const usaBemois = (tom: string) => TONS_BEMOL.has(tom);
 
 /** Transpõe o tom e escreve os acordes com a grafia do tom novo (Bb em Fá, A# em Fá#). */
 export function tomTransposto(tom: string, semitons: number): string {
-  if (!tom) return tom;
+  if (!tom || semitons % 12 === 0) return tom;
   const menor = tom.endsWith("m");
   const raiz = menor ? tom.slice(0, -1) : tom;
   const sust = transpor(raiz, semitons) + (menor ? "m" : "");

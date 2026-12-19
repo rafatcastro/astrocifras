@@ -94,3 +94,22 @@ def test_abrir_so_aceita_youtube(cliente, monkeypatch):
     assert c.post("/api/abrir", json={"url": URL}).status_code == 200
     assert c.post("/api/abrir", json={"url": "file:///etc/passwd"}).status_code == 400
     assert abertos == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
+
+
+def test_job_usa_o_link_montado_pelo_id(cliente):
+    urls = []
+    def rodar(url, avisar):
+        urls.append(url)
+        return _cifra_falsa(url, avisar)
+    c = cliente(rodar)
+    j = c.post("/api/jobs", json={"url": "https://outro.site/?x=youtube.com/watch?v=dQw4w9WgXcQ"}).json()
+    _esperar(c, j["job_id"])
+    assert urls == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
+
+
+def test_erro_do_ytdlp_em_portugues(cliente):
+    def privado(url, avisar):
+        raise RuntimeError("ERROR: [youtube] dQw4w9WgXcQ: Private video. Sign in if you've been granted access")
+    c = cliente(privado)
+    j = _esperar(c, c.post("/api/jobs", json={"url": URL}).json()["job_id"])
+    assert j["mensagem"] == "Esse vídeo é privado."

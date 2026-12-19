@@ -60,7 +60,9 @@ def criar_app(banco: Banco, rodar: Rodar) -> FastAPI:
             raise HTTPException(400, "Esse link não parece ser de um vídeo do YouTube.")
         if banco.obter(video_id):
             return {"job_id": None, "video_id": video_id, "etapa": "pronto", "mensagem": ""}
-        return fila.enfileirar(pedido.url.strip(), video_id).to_dict()
+        # O link é montado de novo pelo id: um link de outro site com "youtube.com/watch?v=" no meio
+        # passaria na validação e o yt-dlp baixaria do outro site.
+        return fila.enfileirar(f"https://www.youtube.com/watch?v={video_id}", video_id).to_dict()
 
     @app.get("/api/jobs")
     def jobs_ativos():

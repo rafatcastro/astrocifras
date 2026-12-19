@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue
+import re
 import threading
 import traceback
 import uuid
@@ -11,6 +12,28 @@ from typing import Callable
 
 from .banco import Banco
 from .modelos import Cifra
+
+# Os erros mais comuns do yt-dlp, em inglês, no jeito que a pessoa entende.
+_ERROS = [
+    ("Private video", "Esse vídeo é privado."),
+    ("confirm your age", "O YouTube pede login para esse vídeo (restrição de idade)."),
+    ("Video unavailable", "Esse vídeo não está disponível."),
+    ("members-only", "Esse vídeo é só para membros do canal."),
+    ("is not available in your country", "Esse vídeo não está disponível no Brasil."),
+    ("Failed to resolve", "Sem conexão com a internet."),
+    ("nodename nor servname", "Sem conexão com a internet."),
+    ("timed out", "A conexão com o YouTube demorou demais. Tente de novo."),
+]
+
+
+def mensagem_de_erro(e: Exception) -> str:
+    texto = str(e)
+    for trecho, traducao in _ERROS:
+        if trecho in texto:
+            return traducao
+    texto = re.sub(r"\x1b\[[0-9;]*m", "", texto).removeprefix("ERROR:").strip()
+    return texto or e.__class__.__name__
+
 
 Rodar = Callable[[str, Callable[[str], None]], Cifra]
 
@@ -65,5 +88,5 @@ class Fila:
                 job.etapa = "pronto"
             except Exception as e:  # o servidor não pode cair por causa de uma música
                 traceback.print_exc()
-                job.mensagem = str(e).replace("\x1b[0;31mERROR:\x1b[0m ", "").strip() or e.__class__.__name__
+                job.mensagem = mensagem_de_erro(e)
                 job.etapa = "erro"

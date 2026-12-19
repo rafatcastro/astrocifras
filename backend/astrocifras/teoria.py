@@ -21,7 +21,7 @@ _QUALIDADES = {
 _ACORDE = re.compile(r"^([A-G][#b]?)([^/]*)(?:/([A-G][#b]?))?$")
 
 # Tons escritos com bemol: o capo e a troca de tom seguem a grafia que um músico espera ler.
-_TONS_BEMOL = {"F", "Bb", "Eb", "Ab", "Db", "Gb", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm"}
+_TONS_BEMOL = {"F", "Bb", "Eb", "Ab", "Db", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm"}
 
 # Acordes sem pestana: o que o capotraste tenta alcançar.
 FACEIS = {

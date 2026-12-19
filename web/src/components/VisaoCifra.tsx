@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Cifra, type Linha } from "../api";
 import { sugerirCapo, tomTransposto, transpor, usaBemois } from "../teoria";
+import { DiagramaAcorde } from "./DiagramaAcorde";
 
 type Props = {
   cifra: Cifra;
@@ -46,6 +47,7 @@ function LinhaDeAcordes({ acordes }: { acordes: [number, string][] }) {
 }
 
 const chave = (id: string) => `astrocifras.tom.${id}`;
+const chaveCapo = (id: string) => `astrocifras.capo.${id}`;
 
 export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
   // O tom escolhido fica por música: quem canta num tom mais baixo não quer acertar de novo toda vez.
@@ -55,22 +57,36 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
   const [editando, setEditando] = useState<Linha[] | null>(null);
   const [salvando, setSalvando] = useState(false);
 
+  // Casa do capotraste que a pessoa usa (a do vídeo): os acordes passam a ser a forma da mão.
+  const [capo, setCapo] = useState(() => Number(localStorage.getItem(chaveCapo(cifra.video_id)) ?? 0));
+
   useEffect(() => {
     localStorage.setItem(chave(cifra.video_id), String(semitons));
-  }, [cifra.video_id, semitons]);
+    localStorage.setItem(chaveCapo(cifra.video_id), String(capo));
+  }, [cifra.video_id, semitons, capo]);
 
   const tom = tomTransposto(cifra.tom, semitons);
-  const bemois = usaBemois(tom);
+  const forma = tomTransposto(tom, -capo);
+  const bemois = usaBemois(forma);
+  const deslocamento = semitons - capo;
   const linhas = useMemo(
     () =>
       cifra.linhas.map((l) => ({
         ...l,
-        acordes: l.acordes.map(([c, a]) => [c, transpor(a, semitons, bemois)] as [number, string]),
+        acordes: l.acordes.map(([c, a]) => [c, transpor(a, deslocamento, bemois)] as [number, string]),
       })),
-    [cifra.linhas, semitons, bemois],
+    [cifra.linhas, deslocamento, bemois],
   );
-  const capo = useMemo(() => sugerirCapo(linhas.flatMap((l) => l.acordes.map(([, a]) => a))), [linhas]);
-  const formaDoCapo = capo ? tomTransposto(tom, -capo) : "";
+  // A sugestão olha o som (sem capo): é o que diz em que casa a música fica fácil.
+  const sugestao = useMemo(
+    () => sugerirCapo(cifra.linhas.flatMap((l) => l.acordes.map(([, a]) => transpor(a, semitons)))),
+    [cifra.linhas, semitons],
+  );
+  const usados = useMemo(() => {
+    const vistos: string[] = [];
+    for (const l of linhas) for (const [, a] of l.acordes) if (a !== "N" && !vistos.includes(a)) vistos.push(a);
+    return vistos;
+  }, [linhas]);
 
   // Rolagem automática: pixels por segundo, contínua, sem depender do bpm (que o reconhecimento erra).
   useEffect(() => {
@@ -111,7 +127,7 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
     // Edita no tom da tela e guarda no tom original: o ± tom continua valendo depois.
     const original = editando.map((l) => ({
       ...l,
-      acordes: l.acordes.map(([c, a]) => [c, transpor(a, -semitons, usaBemois(cifra.tom))] as [number, string]),
+      acordes: l.acordes.map(([c, a]) => [c, transpor(a, -deslocamento, usaBemois(cifra.tom))] as [number, string]),
     }));
     try {
       await aoSalvar({ ...cifra, linhas: original });
@@ -131,11 +147,7 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
         <p className="mt-3 text-apagada">
           Tom <span className="font-cifra text-lg font-semibold text-caneta">{tom}</span>
           {cifra.bpm > 0 && <span className="ml-4">{Math.round(cifra.bpm)} bpm</span>}
-          {capo > 0 && (
-            <span className="ml-4">
-              Capotraste na {capo}ª casa, forma de <span className="font-cifra text-caneta">{formaDoCapo}</span>
-            </span>
-          )}
+
           {cifra.url && (
             <button onClick={() => api.abrirVideo(cifra.url)} className="ml-4 underline decoration-linha underline-offset-4 hover:decoration-tinta">
               Abrir o vídeo
@@ -144,20 +156,59 @@ export function VisaoCifra({ cifra, rolador, aoSalvar }: Props) {
         </p>
       </header>
 
+      {capo > 0 && (
+        <p className="mt-5 text-lg font-medium">
+          Capotraste na {capo}ª casa
+          <span className="ml-2 font-normal text-apagada">
+            (forma de <span className="font-cifra text-caneta">{forma}</span>)
+          </span>
+        </p>
+      )}
+
+      {usados.length > 0 && (
+        <section aria-label="Acordes da música" className="mt-6 flex flex-wrap gap-x-4 gap-y-5">
+          {usados.map((a) => (
+            <DiagramaAcorde key={a} nome={a} />
+          ))}
+        </section>
+      )}
+
       <div className="sticky top-0 z-10 -mx-2 mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-linha bg-papel/95 px-2 py-3 text-sm backdrop-blur-sm">
         <div className="flex items-center gap-1" role="group" aria-label="Tom">
-          <button onClick={() => setSemitons((s) => s - 1)} className="h-8 w-8 rounded border border-linha bg-folha" aria-label="Meio tom abaixo">
+          <button disabled={!!editando} onClick={() => setSemitons((s) => s - 1)} className="h-8 w-8 rounded border border-linha bg-folha" aria-label="Meio tom abaixo">
             −
           </button>
           <span className="w-24 text-center tabular-nums">
             {normalizado === 0 ? "Tom original" : `${semitons > 0 ? "+" : ""}${semitons / 2} tom`}
           </span>
-          <button onClick={() => setSemitons((s) => s + 1)} className="h-8 w-8 rounded border border-linha bg-folha" aria-label="Meio tom acima">
+          <button disabled={!!editando} onClick={() => setSemitons((s) => s + 1)} className="h-8 w-8 rounded border border-linha bg-folha" aria-label="Meio tom acima">
             +
           </button>
           {semitons !== 0 && (
-            <button onClick={() => setSemitons(0)} className="ml-1 text-apagada underline underline-offset-4">
+            <button disabled={!!editando} onClick={() => setSemitons(0)} className="ml-1 text-apagada underline underline-offset-4">
               Voltar
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor="capo" className="text-apagada">Capotraste</label>
+          <select
+            id="capo"
+            value={capo}
+            disabled={!!editando}
+            onChange={(e) => setCapo(Number(e.target.value))}
+            className="h-8 rounded border border-linha bg-folha px-2"
+          >
+            <option value={0}>Sem</option>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((c) => (
+              <option key={c} value={c}>
+                {c}ª casa
+              </option>
+            ))}
+          </select>
+          {sugestao > 0 && capo !== sugestao && !editando && (
+            <button onClick={() => setCapo(sugestao)} className="text-apagada underline underline-offset-4">
+              Sugestão: {sugestao}ª
             </button>
           )}
         </div>

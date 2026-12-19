@@ -15,6 +15,7 @@ for (const p of ["/opt/homebrew/opt/rustup/bin", join(homedir(), ".cargo/bin")])
 
 rodar("uv sync --frozen", join(raiz, "backend"));
 rodar("uv run pytest -q", join(raiz, "backend"));
+rodar("node --test src/diagrama.test.ts", join(raiz, "web"));
 rodar("pnpm --filter astrocifras-web build");
 if (!existsSync(join(raiz, "desktop/src-tauri/icons/icon.icns"))) {
   rodar("pnpm tauri icon icone.png -o src-tauri/icons", join(raiz, "desktop"));
